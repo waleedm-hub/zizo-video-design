@@ -515,7 +515,8 @@ function ExportDialog(props: { project: Project; assets: Asset[]; player: Player
   const preset = presetOf(project.presetId);
   const total = totalDuration(project);
   const base = `${project.name.replace(/[\\/:*?"<>|]/g, "-")}-${preset.id}`;
-  const post = [project.caption, project.hashtags.join(" ")].filter(Boolean).join("\n\n");
+  const credits = [...new Set(project.audio.map((t) => props.assets.find((a) => a.id === t.assetId)?.rights?.credit).filter(Boolean))];
+  const post = [project.caption, project.hashtags.join(" "), credits.join("\n")].filter(Boolean).join("\n\n");
 
   async function exportVideo() {
     setError("");
@@ -605,6 +606,13 @@ function ExportDialog(props: { project: Project; assets: Asset[]; player: Player
                 onChange={(e) => props.update((p) => ({ ...p, hashtags: e.target.value.split(/\s+/).filter(Boolean) }))}
               />
             </label>
+            {credits.length > 0 && (
+              <p className="note small" dir="auto">
+                نسبة الموسيقى (تُنسخ مع الوصف، وهي شرط الترخيص):
+                <br />
+                {credits.join(" · ")}
+              </p>
+            )}
             <div className="row end">
               <button
                 className="btn"

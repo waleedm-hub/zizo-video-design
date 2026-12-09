@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, askAssistant, canvaLogout, type CanvaStatus } from "./api.ts";
 import { beatGrid, snapToBeats } from "./beats.ts";
+import { downloadTrack, searchMusic, type Track } from "./music.ts";
 import { analyzeReference, type Reference } from "./media.ts";
 import { RIGHTS_LABEL, fmtTime, presetOf, uid, type Asset, type AudioTrack, type Project, type Rights, type Scene } from "./types.ts";
 
@@ -212,7 +213,19 @@ export function AudioPanel(props: {
         يُقبل MP3 و WAV و M4A، وكذلك ملف فيديو تملكه لاستخراج صوته. التسجيل يوضع عند موضع التشغيل الحالي ({fmtTime(props.time)}).
       </p>
 
-      <h4>مكتبة الصوت</h4>
+      <MusicLibrary
+        onAdd={async (t) => {
+          const [a] = await props.onImport([{ blob: await downloadTrack(t), name: `${t.title} — ${t.creator}.mp3` }], "upload", {
+            kind: "licensed",
+            note: `${t.license}، ${t.creator}`,
+            credit: t.credit,
+            at: Date.now(),
+          });
+          if (a) addTrack(a, "music");
+        }}
+      />
+
+      <h4>ملفات المشروع الصوتية</h4>
       {!audio.length && <p className="muted small">لا توجد ملفات صوتية بعد.</p>}
       {audio.map((a) => (
         <div key={a.id} className="list-item">
@@ -278,17 +291,127 @@ export function AudioPanel(props: {
       ))}
 
       <div className="note small">
-        <b>موسيقى من يوتيوب أو غيره:</b> التطبيق لا ينزّل الصوت من روابط يوتيوب لأن ذلك يخالف شروطه وحقوق أصحاب الأغاني، وقد يُحذف مقطعك بسببه. نزّل
-        مقطوعة مرخّصة من{" "}
+        <b>يوتيوب والأغاني المعروفة:</b> التطبيق لا يسحب الصوت من روابط يوتيوب أو تطبيقات الأغاني؛ هذا يخالف شروطها، والمنصات تكتم أو تحذف المقطع الذي
+        فيه أغنية محمية. إن كان المقطع لك فنزّله من YouTube Studio وارفعه هنا. وللمقطوعات المجانية من يوتيوب:{" "}
         <a href="https://studio.youtube.com/channel/UC/music" target="_blank" rel="noreferrer">
           مكتبة الصوتيات في YouTube Studio
-        </a>{" "}
-        أو{" "}
-        <a href="https://pixabay.com/music/" target="_blank" rel="noreferrer">
-          Pixabay Music
-        </a>{" "}
-        ثم ارفعها هنا. وللأغاني الرائجة أضفها من داخل تيك توك أو إنستقرام عند النشر.
+        </a>
+        . وللأغاني الرائجة أضفها من داخل تيك توك أو إنستقرام عند النشر.
       </div>
+    </div>
+  );
+}
+
+const MOODS: [string, string][] = [
+  ["حماسي", "upbeat energetic"],
+  ["هادئ", "calm ambient"],
+  ["سينمائي", "cinematic epic"],
+  ["شرقي", "arabic oud"],
+  ["مرح", "happy fun"],
+  ["إلكتروني", "electronic beat"],
+  ["بيانو", "piano emotional"],
+];
+
+/** Search, preview and one-click add from a library of music cleared for commercial use. */
+function MusicLibrary({ onAdd }: { onAdd: (t: Track) => Promise<void> }) {
+  const [q, setQ] = useState("");
+  const [tracks, setTracks] = useState<Track[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState("");
+  const [playing, setPlaying] = useState("");
+  const [error, setError] = useState("");
+  const player = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => player.current?.pause(), []);
+
+  async function search(query: string) {
+    if (!query.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      setTracks(await searchMusic(query));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggle(t: Track) {
+    player.current?.pause();
+    if (playing === t.id) return setPlaying("");
+    const a = new Audio(t.url);
+    a.onended = () => setPlaying("");
+    void a.play().catch(() => setPlaying(""));
+    player.current = a;
+    setPlaying(t.id);
+  }
+
+  return (
+    <div className="track">
+      <b>موسيقى مرخّصة جاهزة</b>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void search(q);
+        }}
+      >
+        <input className="input grow" dir="auto" placeholder="ابحث بالإنجليزية: مزاج، آلة، نوع…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث الموسيقى" />
+        <button className="btn" disabled={busy}>
+          {busy ? "…" : "بحث"}
+        </button>
+      </form>
+      <div className="chips">
+        {MOODS.map(([label, query]) => (
+          <button key={label} className="chip" disabled={busy} onClick={() => (setQ(query), void search(query))}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {error && <p className="err small">{error}</p>}
+      {tracks && !tracks.length && <p className="muted small">لا نتائج. جرّب كلمة أخرى.</p>}
+      {tracks && tracks.length > 0 && (
+        <div className="music-list">
+          {tracks.map((t) => (
+            <div key={t.id} className="list-item">
+              <button className="btn sm" onClick={() => toggle(t)} aria-label={playing === t.id ? "إيقاف المعاينة" : "استماع"}>
+                {playing === t.id ? "❚❚" : "▶"}
+              </button>
+              <div className="grow">
+                <div dir="auto" className="ellipsis">
+                  {t.title}
+                </div>
+                <div className="muted small ellipsis" dir="auto">
+                  {t.creator} · {fmtTime(t.seconds)} · {t.license}
+                </div>
+              </div>
+              <button
+                className="btn sm primary"
+                disabled={!!adding}
+                onClick={async () => {
+                  player.current?.pause();
+                  setPlaying("");
+                  setAdding(t.id);
+                  setError("");
+                  try {
+                    await onAdd(t);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setAdding("");
+                  }
+                }}
+              >
+                {adding === t.id ? "…" : "+ أضف"}
+              </button>
+              <a className="link" href={t.page} target="_blank" rel="noreferrer" title="صفحة المقطوعة">
+                ↗
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="muted small">من Openverse: مقطوعات يُسمح باستخدامها تجارياً وتعديلها. الترخيص ونسبة العمل تُحفظان مع الملف وتُضافان لوصف المنشور عند النسخ.</p>
     </div>
   );
 }

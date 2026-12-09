@@ -943,3 +943,11 @@ input[type="range"] {
   color: #cfd2de;
   font-size: 13px;
 }
+
+.music-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow: auto;
+}

@@ -18,7 +18,7 @@ export type Asset = {
 };
 
 /** Who may use an audio file. Saved with the file; audio without it cannot be added to a project. */
-export type Rights = { kind: "own" | "licensed" | "recorded"; note: string; at: number };
+export type Rights = { kind: "own" | "licensed" | "recorded"; note: string; at: number; credit?: string };
 export const RIGHTS_LABEL: Record<Rights["kind"], string> = { own: "ملكي", licensed: "مرخّص", recorded: "تسجيلي" };
 
 export type Motion = "none" | "zoomIn" | "zoomOut" | "panLeft" | "panRight";
