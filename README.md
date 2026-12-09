@@ -13,14 +13,18 @@ npm run dev
 
 ثم افتح `http://127.0.0.1:5177` في Chrome أو Edge أو Safari حديث.
 
-## المفاتيح
+## الربط
 
-انسخ `.env.example` إلى `.env`. لا يصل أي مفتاح إلى المتصفح؛ كلها تبقى في الخادم المحلي.
+كل الربط من داخل التطبيق: الصفحة الرئيسية ← «⚙ الإعدادات والربط».
 
-| الخدمة | ما يلزم | ملاحظات |
+| الخدمة | ما تفعله | ملاحظات |
 |---|---|---|
-| Claude | `ant auth login` في الطرفية (تسجيل دخول Claude Console عبر المتصفح، بلا مفتاح)، أو `ANTHROPIC_API_KEY` في `.env` | بدونه يعمل كل شيء عدا «مساعد Claude». زر «طابق الإيقاع فقط» يعمل بلا Claude. |
-| Canva | `CANVA_CLIENT_ID` و `CANVA_CLIENT_SECRET` من [canva.com/developers/integrations](https://www.canva.com/developers/integrations) | عنوان إعادة التوجيه: `http://127.0.0.1:5177/api/canva/callback`، والصلاحيتان `design:meta:read` و `design:content:read`. افتح التطبيق من `127.0.0.1` لا `localhost`. |
+| Claude | تلصق مفتاح API وتضغط «حفظ واختبار» | بدونه يعمل كل شيء عدا «مساعد Claude». زر «طابق الإيقاع فقط» يعمل بلا Claude. |
+| Canva | تنشئ تكاملاً خاصاً في Canva (الخطوات مكتوبة في الصفحة) وتلصق Client ID و secret ثم «ربط حساب Canva» | افتح التطبيق من `127.0.0.1` لا `localhost`. النسخة المحلية فقط. |
+
+في النسخة المحلية تُحفظ المفاتيح في `.zizo-settings.json` على جهازك ولا تُعرض في الواجهة بعد حفظها. يبقى ملف `.env` و `ant auth login` بديلين لمن يفضّلهما.
+
+النسخة المنشورة (`npm run build:demo`) ملفات ثابتة بلا خادم: مفتاح Claude يُحفظ في متصفح الزائر وتُرسل الطلبات منه مباشرة، و Canva غير متاح فيها.
 
 ## ما في المرحلة 1
 
@@ -50,11 +54,12 @@ npm run dev
 
 - **التخزين محلي**: المشاريع والملفات في IndexedDB داخل متصفحك، فلا يُرفع شيء من وسائطك إلى خادم. يُرسل إلى Claude مصغّرات الصور وعيّنة لقطات المرجع فقط عند استخدام المساعد.
 - **محرك المونتاج** (`src/engine.ts`): يرسم كل لقطة على Canvas ويمزج الصوت عبر Web Audio. التصدير يرمّز الإطارات بـ WebCodecs ويكتب MP4 عبر مكتبة Mediabunny، والصوت يُمزج دفعة واحدة بـ OfflineAudioContext، فتبقى القطعات على الإيقاع تماماً. واجهته (`load / play / seek / exportVideo`) هي نقطة التبديل إلى FFmpeg أو Remotion على الخادم لاحقاً.
-- **Claude** (`server/ai.ts`): نموذج `claude-opus-5-5` بمخرجات منظَّمة؛ يُرجع قائمة المشاهد والمسارات كاملة، والخادم يتحقق من المعرّفات والقيم قبل تطبيقها.
+- **Claude** (`shared/assistant.ts`): نموذج `claude-opus-5-5` بمخرجات منظَّمة؛ يُرجع قائمة المشاهد والمسارات كاملة، والخادم يتحقق من المعرّفات والقيم قبل تطبيقها.
 
 ```
-server/   index.ts (HTTP + Vite)  ai.ts (Claude)  canva.ts (OAuth + API)  http.ts
-src/      App.tsx  Editor.tsx  panels.tsx  engine.ts  beats.ts  media.ts  db.ts  types.ts  styles.css
+server/   index.ts (HTTP + Vite)  settings.ts (المفاتيح)  canva.ts (OAuth + API)  http.ts
+shared/   assistant.ts (Claude: الطلب والمخطط والتحقق — يعمل في الخادم وفي المتصفح)
+src/      App.tsx  Settings.tsx  api.ts  Editor.tsx  panels.tsx  engine.ts  beats.ts  media.ts  db.ts  types.ts  styles.css
 ```
 
 ## حدود المرحلة 1

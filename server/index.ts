@@ -1,8 +1,8 @@
 import http from "node:http";
 import { createServer as createViteServer, type ViteDevServer } from "vite";
-import { runAssistant } from "./ai.ts";
 import { canvaApi } from "./canva.ts";
 import { HOST, ORIGIN, PORT, json, readJson } from "./http.ts";
+import { assistant, settingsApi } from "./settings.ts";
 
 let vite: ViteDevServer;
 
@@ -10,9 +10,11 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", ORIGIN);
   if (!url.pathname.startsWith("/api/")) return vite.middlewares(req, res);
   try {
-    if (url.pathname === "/api/assistant" && req.method === "POST") {
-      return json(res, 200, await runAssistant(await readJson(req)));
-    }
+    // Only this app's own pages may change anything: another site open in the browser must not be able to post here.
+    const origin = req.headers.origin;
+    if (req.method !== "GET" && origin && origin !== ORIGIN && origin !== `http://localhost:${PORT}`) return json(res, 403, { error: "مصدر الطلب غير مسموح" });
+    if (url.pathname === "/api/assistant" && req.method === "POST") return json(res, 200, await assistant(await readJson(req)));
+    if (url.pathname.startsWith("/api/settings")) return await settingsApi({ req, res, url });
     if (url.pathname.startsWith("/api/canva/")) return await canvaApi({ req, res, url });
     json(res, 404, { error: "غير موجود" });
   } catch (err) {

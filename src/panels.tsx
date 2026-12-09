@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./App.tsx";
+import { api, askAssistant, canvaLogout, type CanvaStatus } from "./api.ts";
 import { beatGrid, snapToBeats } from "./beats.ts";
 import { analyzeReference, type Reference } from "./media.ts";
 import { RIGHTS_LABEL, fmtTime, presetOf, uid, type Asset, type AudioTrack, type Project, type Rights, type Scene } from "./types.ts";
@@ -332,10 +332,7 @@ export function AssistantPanel(props: { project: Project; assets: Asset[]; onApp
     setText("");
     setBusy(true);
     try {
-      const plan = await api<Plan>("/api/assistant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const plan = await askAssistant({
           instruction,
           history,
           reference: ref,
@@ -348,7 +345,6 @@ export function AssistantPanel(props: { project: Project; assets: Asset[]; onApp
             audio: project.audio.map(({ id: _id, fadeOut: _f, ...t }) => t),
           },
           assets: assets.map(({ id, kind, name, duration, width, height, thumb, bpm }) => ({ id, kind, name, duration, width, height, thumb, bpm })),
-        }),
       });
       props.onApply(plan, sync);
       const extra = [plan.caption && `الوصف: ${plan.caption}`, plan.hashtags.length && plan.hashtags.join(" ")].filter(Boolean).join("\n");
@@ -445,6 +441,11 @@ export function AssistantPanel(props: { project: Project; assets: Asset[]; onApp
         {msgs.map((m, i) => (
           <div key={i} className={`msg ${m.role} ${m.error ? "error" : ""}`} dir="auto">
             {m.text}
+            {m.error && (
+              <a className="btn sm" href="#settings" style={{ display: "flex", marginTop: 8 }}>
+                ⚙ فتح الإعدادات والربط
+              </a>
+            )}
           </div>
         ))}
         {busy && <div className="msg assistant muted">Claude يجهّز المقطع…</div>}
@@ -485,7 +486,6 @@ export function AssistantPanel(props: { project: Project; assets: Asset[]; onApp
 /* ---------- Canva ---------- */
 
 type Design = { id: string; title: string; thumb: string | null; editUrl: string | null; pages: number };
-type CanvaStatus = { configured: boolean; connected: boolean; redirect: string };
 
 export function CanvaPanel(props: { project: Project; onImport: (items: Blobs) => Promise<Asset[]> }) {
   const [status, setStatus] = useState<CanvaStatus | null>(null);
@@ -536,31 +536,21 @@ export function CanvaPanel(props: { project: Project; onImport: (items: Blobs) =
     }
   }
 
-  if (!status) return <div className={`panel ${error ? "" : "muted"}`}>{error ? <p className="note small">{error}</p> : "جارٍ التحقق…"}</div>;
+  if (!status)
+    return (
+      <div className={`panel ${error ? "" : "muted"}`}>
+        {error ? <p className="note small">ربط Canva يعمل في النسخة المحلية من التطبيق فقط. هنا: صدّر تصميمك من Canva كصورة أو فيديو وارفعه من تبويب «الوسائط».</p> : "جارٍ التحقق…"}
+      </div>
+    );
 
   if (!status.configured)
     return (
       <div className="panel">
         <h4>ربط Canva</h4>
-        <p className="small">لاستيراد تصاميمك من Canva مباشرة إلى المشروع، أنشئ تكاملاً خاصاً بك مرة واحدة:</p>
-        <ol className="small steps">
-          <li>
-            افتح{" "}
-            <a href="https://www.canva.com/developers/integrations" target="_blank" rel="noreferrer">
-              canva.com/developers/integrations
-            </a>{" "}
-            وأنشئ تكاملاً جديداً.
-          </li>
-          <li>
-            فعّل الصلاحيتين <code>design:meta:read</code> و <code>design:content:read</code>.
-          </li>
-          <li>
-            أضف عنوان إعادة التوجيه: <code dir="ltr">{status.redirect}</code>
-          </li>
-          <li>
-            انسخ <code>.env.example</code> إلى <code>.env</code> وضع فيه <code>CANVA_CLIENT_ID</code> و <code>CANVA_CLIENT_SECRET</code> ثم أعد تشغيل التطبيق.
-          </li>
-        </ol>
+        <p className="small">اربط Canva مرة واحدة لتتصفح تصاميمك وتستوردها هنا مباشرة.</p>
+        <a className="btn primary wide" href="#settings">
+          ⚙ فتح الإعدادات والربط
+        </a>
         <p className="muted small">إلى ذلك الحين: صدّر التصميم من Canva كصورة أو فيديو وارفعه من تبويب «الوسائط».</p>
       </div>
     );
@@ -621,7 +611,7 @@ export function CanvaPanel(props: { project: Project; onImport: (items: Blobs) =
       {!designs.length && !error && <p className="muted center small">لا توجد تصاميم.</p>}
       <button
         className="link danger"
-        onClick={() => api("/api/canva/logout", { method: "POST" }).then(() => setStatus({ ...status, connected: false }))}
+        onClick={() => canvaLogout().then(() => setStatus({ ...status, connected: false }))}
       >
         فصل حساب Canva
       </button>

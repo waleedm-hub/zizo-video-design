@@ -1,18 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { deleteProject, duplicateProject, listProjects, putProject } from "./db.ts";
+import { getStatus, type Status } from "./api.ts";
 import { Editor } from "./Editor.tsx";
+import { Settings } from "./Settings.tsx";
 import { PRESETS, STATUS_LABEL, fmtTime, presetOf, totalDuration, uid, type Project } from "./types.ts";
-
-/** True in the hosted demo build, which is static files only: no local server, so no Claude and no Canva. */
-export const STATIC_DEMO = import.meta.env.VITE_STATIC === "1";
-
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  if (STATIC_DEMO) throw new Error("هذه نسخة عرض على الإنترنت بلا خادم، فمساعد Claude وربط Canva لا يعملان فيها. بقية الاستوديو يعمل كاملاً، ومشاريعك تُحفظ في متصفحك فقط.");
-  const r = await fetch(path, init);
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || `خطأ ${r.status}`);
-  return body as T;
-}
 
 type Workspace = { id: string; name: string };
 
@@ -26,7 +17,7 @@ function loadWorkspaces(): Workspace[] {
   return [{ id: "default", name: "مساحتي" }];
 }
 
-const routeId = () => /^#\/p\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+const routeId = () => (location.hash === "#settings" ? "settings" : (/^#\/p\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 
 export function App() {
   const [id, setId] = useState(routeId);
@@ -35,6 +26,7 @@ export function App() {
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
+  if (id === "settings") return <Settings />;
   return id ? <Editor key={id} id={id} onBack={() => (location.hash = "")} /> : <Home />;
 }
 
@@ -43,6 +35,8 @@ function Home() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
+  const [links, setLinks] = useState<Status | null>(null);
+  useEffect(() => void getStatus().then(setLinks, () => {}), []);
   const [workspaces, setWorkspaces] = useState(loadWorkspaces);
   const [wsId, setWsId] = useState(() => localStorage.getItem("zizo.workspace") || "default");
   const [newWs, setNewWs] = useState<string | null>(null);
@@ -96,10 +90,23 @@ function Home() {
           <h1>استوديو زيزو</h1>
           <p className="muted">صمّم مقاطعك وصورك لتيك توك وإنستقرام ويوتيوب، بمساعدة Claude و Canva.</p>
         </div>
-        <button className="btn primary" onClick={() => setCreating(true)}>
-          + مشروع جديد
-        </button>
+        <div className="row">
+          <a className="btn" href="#settings">
+            ⚙ الإعدادات والربط
+          </a>
+          <button className="btn primary" onClick={() => setCreating(true)}>
+            + مشروع جديد
+          </button>
+        </div>
       </header>
+
+      {links && links.claude.source === "none" && (
+        <a className="setup-banner" href="#settings">
+          <b>خطوة واحدة لتفعيل المساعد الذكي</b>
+          <span>اربط Claude ليبني لك المقاطع من وصفك. بقية الاستوديو يعمل الآن بدونه.</span>
+          <span className="btn sm primary">اربط الآن</span>
+        </a>
+      )}
 
       <div className="home-tools">
         <div className="row">

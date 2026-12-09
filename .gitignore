@@ -3,4 +3,5 @@ dist
 dist-demo
 .env
 .canva-token.json
+.zizo-settings.json
 .DS_Store

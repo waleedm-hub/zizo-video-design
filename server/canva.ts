@@ -10,7 +10,8 @@ const TOKEN_FILE = ".canva-token.json";
 
 type Tokens = { access_token: string; refresh_token: string; expires_at: number };
 
-const creds = () => ({ id: process.env.CANVA_CLIENT_ID || "", secret: process.env.CANVA_CLIENT_SECRET || "" });
+import { canvaCreds as creds } from "./settings.ts";
+
 const configured = () => Boolean(creds().id && creds().secret);
 
 let tokens: Tokens | null = null;
@@ -20,6 +21,8 @@ try {
   /* not connected yet */
 }
 let pending: { state: string; verifier: string; returnTo: string } | null = null;
+
+export const canvaStatus = () => ({ configured: configured(), connected: Boolean(tokens), redirect: REDIRECT });
 
 function saveTokens(t: Tokens | null) {
   tokens = t;
@@ -76,10 +79,10 @@ async function canva(path: string, init: RequestInit = {}): Promise<any> {
 export async function canvaApi({ req, res, url }: Ctx) {
   const route = url.pathname.replace("/api/canva/", "");
 
-  if (route === "status") return json(res, 200, { configured: configured(), connected: Boolean(tokens), redirect: REDIRECT });
+  if (route === "status") return json(res, 200, canvaStatus());
 
   if (route === "login") {
-    if (!configured()) fail(400, "أضف CANVA_CLIENT_ID و CANVA_CLIENT_SECRET في ملف .env");
+    if (!configured()) fail(400, "أضف بيانات تكامل Canva من «الإعدادات والربط» أولاً");
     const verifier = crypto.randomBytes(64).toString("base64url");
     const state = crypto.randomBytes(24).toString("base64url");
     const returnTo = url.searchParams.get("return") || "";

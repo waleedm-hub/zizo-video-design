@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 
+const MODEL = "claude-opus-5-5";
+
 const Plan = z.object({
   reply: z.string().describe("Short message to the user, in the user's language, saying what you built and why."),
   scenes: z.array(
@@ -33,6 +35,7 @@ const Plan = z.object({
 });
 
 export type Plan = z.infer<typeof Plan>;
+export type { AssistantIn };
 const outputFormat = zodOutputFormat(Plan);
 
 const SYSTEM = `You are the editing assistant inside a short-video studio. The user builds videos for TikTok, Instagram and YouTube from their own images, clips and audio. You receive the project (canvas size, target platform, current scenes, current audio tracks), the media library with thumbnails, the user's instruction, and sometimes a reference video they want to imitate.
@@ -75,7 +78,34 @@ function fail(status: number, message: string): never {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 
-export async function runAssistant(input: AssistantIn) {
+/** apiKey comes from the Settings page; without it the SDK falls back to the environment or an `ant auth login` profile. */
+export type ClaudeAuth = { apiKey?: string; browser?: boolean };
+
+const makeClient = (auth: ClaudeAuth) => new Anthropic({ ...(auth.apiKey ? { apiKey: auth.apiKey } : {}), ...(auth.browser ? { dangerouslyAllowBrowser: true } : {}) });
+
+const NOT_LINKED = "Claude غير مربوط بعد. افتح «الإعدادات والربط» وأضف مفتاح Claude، ثم جرّب مرة أخرى.";
+
+function mapError(err: unknown): never {
+  if (err instanceof Anthropic.AuthenticationError) fail(401, "مفتاح Claude غير صحيح أو منتهٍ. حدّثه من «الإعدادات والربط».");
+  if (err instanceof Anthropic.PermissionDeniedError) fail(403, "حسابك لا يملك صلاحية استخدام هذا النموذج");
+  if (err instanceof Anthropic.RateLimitError) fail(429, "تم تجاوز حد الطلبات لدى Claude، حاول بعد قليل");
+  if (err instanceof Anthropic.BadRequestError) fail(400, `رفض Claude الطلب: ${err.message}`);
+  if (err instanceof Anthropic.APIConnectionError) fail(502, "تعذّر الاتصال بـ Claude. تحقق من الإنترنت");
+  if (err instanceof Anthropic.APIError) fail(err.status ?? 500, `خطأ من Claude: ${err.message}`);
+  fail(401, NOT_LINKED);
+}
+
+/** A free metadata call that proves the credentials work, for the Settings page's test button. */
+export async function testClaude(auth: ClaudeAuth): Promise<{ ok: true; model: string }> {
+  try {
+    const info = await makeClient(auth).models.retrieve(MODEL);
+    return { ok: true, model: info.display_name };
+  } catch (err) {
+    mapError(err);
+  }
+}
+
+export async function runAssistant(input: AssistantIn, auth: ClaudeAuth = {}) {
   if (!input?.instruction?.trim() && !input?.reference) fail(400, "اكتب ما تريد من المساعد أولاً");
 
   const content: Anthropic.ContentBlockParam[] = [];
@@ -117,22 +147,15 @@ export async function runAssistant(input: AssistantIn) {
 
   let response;
   try {
-    const client = new Anthropic();
-    response = await client.messages.parse({
-      model: "claude-opus-5-5",
+    response = await makeClient(auth).messages.parse({
+      model: MODEL,
       max_tokens: 16000,
       output_config: { effort: "medium", format: outputFormat },
       system: SYSTEM,
       messages: [{ role: "user", content }],
     });
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) fail(401, "بيانات الدخول إلى Claude غير صحيحة. شغّل ant auth login أو ضع ANTHROPIC_API_KEY في ملف .env");
-    if (err instanceof Anthropic.PermissionDeniedError) fail(403, "حسابك لا يملك صلاحية استخدام هذا النموذج");
-    if (err instanceof Anthropic.RateLimitError) fail(429, "تم تجاوز حد الطلبات لدى Claude، حاول بعد قليل");
-    if (err instanceof Anthropic.BadRequestError) fail(400, `رفض Claude الطلب: ${err.message}`);
-    if (err instanceof Anthropic.APIConnectionError) fail(502, "تعذّر الاتصال بـ Claude. تحقق من الإنترنت");
-    if (err instanceof Anthropic.APIError) fail(err.status ?? 500, `خطأ من Claude: ${err.message}`);
-    fail(401, "Claude غير مربوط بعد. شغّل ant auth login في الطرفية أو ضع ANTHROPIC_API_KEY في ملف .env ثم أعد تشغيل التطبيق");
+    mapError(err);
   }
 
   if (response.stop_reason === "refusal") fail(422, "اعتذر Claude عن تنفيذ هذا الطلب. جرّب صياغة أخرى");
