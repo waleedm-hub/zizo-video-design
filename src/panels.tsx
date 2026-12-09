@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api, askAssistant, canvaLogout, type CanvaStatus } from "./api.ts";
+import { HOSTED, api, askAssistant, canvaLogout, type CanvaStatus } from "./api.ts";
 import { beatGrid, snapToBeats } from "./beats.ts";
-import { downloadTrack, searchMusic, type Track } from "./music.ts";
+import { downloadTrack, searchMusic, ytDownload, ytInstalled, ytSearch, type Track, type YtItem } from "./music.ts";
 import { analyzeReference, type Reference } from "./media.ts";
 import { RIGHTS_LABEL, fmtTime, presetOf, uid, type Asset, type AudioTrack, type Project, type Rights, type Scene } from "./types.ts";
 
@@ -225,6 +225,18 @@ export function AudioPanel(props: {
         }}
       />
 
+      <YouTubeBox
+        onAdd={async (link) => {
+          const t = await ytDownload(link);
+          const [a] = await props.onImport([{ blob: t.blob, name: t.title }], "upload", {
+            kind: "self",
+            note: `يوتيوب${t.channel ? `، ${t.channel}` : ""} — ${t.url}`,
+            at: Date.now(),
+          });
+          if (a) addTrack(a, "music");
+        }}
+      />
+
       <h4>ملفات المشروع الصوتية</h4>
       {!audio.length && <p className="muted small">لا توجد ملفات صوتية بعد.</p>}
       {audio.map((a) => (
@@ -290,14 +302,6 @@ export function AudioPanel(props: {
         </div>
       ))}
 
-      <div className="note small">
-        <b>يوتيوب والأغاني المعروفة:</b> التطبيق لا يسحب الصوت من روابط يوتيوب أو تطبيقات الأغاني؛ هذا يخالف شروطها، والمنصات تكتم أو تحذف المقطع الذي
-        فيه أغنية محمية. إن كان المقطع لك فنزّله من YouTube Studio وارفعه هنا. وللمقطوعات المجانية من يوتيوب:{" "}
-        <a href="https://studio.youtube.com/channel/UC/music" target="_blank" rel="noreferrer">
-          مكتبة الصوتيات في YouTube Studio
-        </a>
-        . وللأغاني الرائجة أضفها من داخل تيك توك أو إنستقرام عند النشر.
-      </div>
     </div>
   );
 }
@@ -412,6 +416,126 @@ function MusicLibrary({ onAdd }: { onAdd: (t: Track) => Promise<void> }) {
         </div>
       )}
       <p className="muted small">من Openverse: مقطوعات يُسمح باستخدامها تجارياً وتعديلها. الترخيص ونسبة العمل تُحفظان مع الملف وتُضافان لوصف المنشور عند النسخ.</p>
+    </div>
+  );
+}
+
+const YT_IDEAS = ["شيلات حماسية", "شيلات سعودية حماسية", "شيلات طرب بدون إيقاع", "إيقاع خليجي حماسي"];
+
+/** Search YouTube or paste a link, then pull the audio into the project. Local app only, behind the user's own responsibility statement. */
+function YouTubeBox({ onAdd }: { onAdd: (url: string) => Promise<void> }) {
+  const [installed, setInstalled] = useState<boolean | null>(null);
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<YtItem[] | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const check = () => ytInstalled().then(setInstalled, () => setInstalled(false));
+  useEffect(() => {
+    if (!HOSTED) void check();
+  }, []);
+
+  async function add(link: string, id: string) {
+    setBusy(id);
+    setError("");
+    try {
+      await onAdd(link);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function submit(text: string) {
+    const value = text.trim();
+    if (!value) return;
+    if (/^https?:\/\//i.test(value)) {
+      if (!agreed) return setError("ضع علامة على الإقرار أولاً.");
+      return add(value, "link");
+    }
+    setBusy("search");
+    setError("");
+    try {
+      setItems(await ytSearch(value));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  if (HOSTED)
+    return (
+      <div className="track">
+        <b>من يوتيوب</b>
+        <p className="muted small">إضافة الصوت من يوتيوب تعمل في النسخة المحلية من التطبيق فقط.</p>
+      </div>
+    );
+
+  return (
+    <div className="track">
+      <b>من يوتيوب (شيلات وغيرها)</b>
+      {installed === false ? (
+        <>
+          <p className="small">تحتاج هذه الميزة أداة التنزيل المجانية yt-dlp مرة واحدة. شغّل هذا الأمر في الطرفية ثم اضغط «تحقّق»:</p>
+          <code dir="ltr">brew install yt-dlp</code>
+          <button className="btn sm" onClick={check}>
+            تحقّق
+          </button>
+        </>
+      ) : (
+        <>
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit(q);
+            }}
+          >
+            <input className="input grow" dir="auto" placeholder="الصق رابطاً أو اكتب للبحث…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="رابط أو بحث يوتيوب" />
+            <button className="btn" disabled={!!busy || installed === null}>
+              {busy === "search" || busy === "link" ? "…" : /^https?:\/\//i.test(q.trim()) ? "أضف" : "بحث"}
+            </button>
+          </form>
+          <div className="chips">
+            {YT_IDEAS.map((idea) => (
+              <button key={idea} className="chip" disabled={!!busy} onClick={() => (setQ(idea), void submit(idea))}>
+                {idea}
+              </button>
+            ))}
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+            أقرّ أن استخدام هذا الصوت على مسؤوليتي، وأتحمّل أي مطالبة بحقوقه أو كتم أو حذف للمقطع من المنصات.
+          </label>
+          {error && <p className="err small">{error}</p>}
+          {items && !items.length && <p className="muted small">لا نتائج.</p>}
+          {items && items.length > 0 && (
+            <div className="music-list">
+              {items.map((t) => (
+                <div key={t.id} className="list-item">
+                  <div className="grow">
+                    <div dir="auto" className="ellipsis">
+                      {t.title}
+                    </div>
+                    <div className="muted small ellipsis" dir="auto">
+                      {t.channel} · {fmtTime(t.seconds)}
+                    </div>
+                  </div>
+                  <button className="btn sm primary" disabled={!!busy || !agreed} title={agreed ? "" : "ضع علامة على الإقرار أولاً"} onClick={() => add(t.url, t.id)}>
+                    {busy === t.id ? "…" : "+ أضف"}
+                  </button>
+                  <a className="link" href={t.url} target="_blank" rel="noreferrer" title="استماع على يوتيوب">
+                    ↗
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="muted small">الإقرار يُحفظ مع الملف. تنبيه: المنصات قد تكتم أو تحذف المقطع الذي فيه صوت محمي.</p>
+        </>
+      )}
     </div>
   );
 }

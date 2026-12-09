@@ -543,6 +543,8 @@ function ExportDialog(props: { project: Project; assets: Asset[]; player: Player
     [unlicensed === 0, unlicensed ? `${unlicensed} مسار صوتي بلا إقرار حقوق` : project.audio.length ? "إقرار حقوق محفوظ لكل المسارات الصوتية" : "لا توجد مسارات صوتية"],
     [!edgeText, edgeText ? "نص كبير في الأعلى قد يغطيه شريط المنصة — فعّل «المناطق الآمنة» للتحقق" : "النصوص داخل المناطق الآمنة"],
   ];
+  const atOwnRisk = project.audio.filter((t) => props.assets.find((a) => a.id === t.assetId)?.rights?.kind === "self").length;
+  if (atOwnRisk) checks.push([false, `${atOwnRisk} مسار من يوتيوب على مسؤوليتك: قد تكتمه المنصة أو تحذف المقطع (لا يمنع التصدير)`]);
   const blocked = !project.scenes.length || unlicensed > 0;
   const exporting = progress !== null;
   return (
