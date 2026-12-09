@@ -209,7 +209,8 @@ function CanvaCard({ status, onStatus }: { status: Status; onStatus: (s: Status)
               setBusy(true);
               setError("");
               try {
-                onStatus(await saveSettings({ canvaClientId: id, canvaClientSecret: secret }));
+                // Only what was typed is sent, so a saved Client ID stays when just the secret is pasted.
+                onStatus(await saveSettings({ ...(id.trim() ? { canvaClientId: id } : {}), ...(secret.trim() ? { canvaClientSecret: secret } : {}) }));
                 setId("");
                 setSecret("");
               } catch (err) {
@@ -220,7 +221,7 @@ function CanvaCard({ status, onStatus }: { status: Status; onStatus: (s: Status)
             }}
           >
             <div className="two">
-              <input className="input" dir="ltr" autoComplete="off" placeholder={canva.clientId || "Client ID"} value={id} onChange={(e) => setId(e.target.value)} aria-label="Canva Client ID" />
+              <input className="input" dir="ltr" autoComplete="off" placeholder={canva.clientId ? `${canva.clientId} (محفوظ)` : "Client ID"} value={id} onChange={(e) => setId(e.target.value)} aria-label="Canva Client ID" />
               <input
                 className="input"
                 type="password"
@@ -233,7 +234,7 @@ function CanvaCard({ status, onStatus }: { status: Status; onStatus: (s: Status)
               />
             </div>
             <div className="row">
-              <button className="btn" disabled={busy || !id.trim() || !secret.trim()}>
+              <button className="btn" disabled={busy || (!id.trim() && !secret.trim())}>
                 حفظ
               </button>
               <a className={`btn primary ${canva.configured ? "" : "disabled"}`} href={canva.configured ? "/api/canva/login?return=%23settings" : undefined} aria-disabled={!canva.configured}>
