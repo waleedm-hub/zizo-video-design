@@ -194,3 +194,96 @@ export function renderCollage(
   });
   return c;
 }
+
+/** A face marked by hand: centre as fractions of the picture, radius as a fraction of its shorter side. */
+export type FaceMark = { x: number; y: number; r: number };
+const FACE_TALL = 1.3;
+
+/**
+ * Puts the face marked in `src` over the face marked in `dst`, matched in colour and feathered at the edge.
+ * The result is always drawn as a cartoon or pencil sketch: this tool does not produce a realistic photo.
+ */
+export function renderFaceSwap(src: ImageBitmap, dst: ImageBitmap, a: FaceMark, b: FaceMark, style: "cartoon" | "sketch", maxSide: number): HTMLCanvasElement {
+  const k = Math.min(1, maxSide / Math.max(dst.width, dst.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(2, Math.round(dst.width * k));
+  c.height = Math.max(2, Math.round(dst.height * k));
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(dst, 0, 0, c.width, c.height);
+
+  const rx = Math.max(4, Math.round(b.r * Math.min(c.width, c.height)));
+  const ry = Math.round(rx * FACE_TALL);
+  const cx = Math.round(b.x * c.width);
+  const cy = Math.round(b.y * c.height);
+  const srx = a.r * Math.min(src.width, src.height);
+  const sry = srx * FACE_TALL;
+
+  const patch = document.createElement("canvas");
+  patch.width = rx * 2;
+  patch.height = ry * 2;
+  const pg = patch.getContext("2d", { willReadFrequently: true })!;
+  pg.imageSmoothingQuality = "high";
+  pg.drawImage(src, a.x * src.width - srx, a.y * src.height - sry, srx * 2, sry * 2, 0, 0, patch.width, patch.height);
+
+  // Shift the new face towards the skin tone and lighting of the one it replaces.
+  const P = pg.getImageData(0, 0, patch.width, patch.height);
+  const T = g.getImageData(cx - rx, cy - ry, patch.width, patch.height).data;
+  const sum = [0, 0, 0, 0, 0, 0];
+  let n = 0;
+  for (let y = 0; y < patch.height; y++) {
+    for (let x = 0; x < patch.width; x++) {
+      const dx = (x - rx) / rx;
+      const dy = (y - ry) / ry;
+      if (dx * dx + dy * dy > 0.6) continue;
+      const i = (y * patch.width + x) * 4;
+      if (T[i + 3] === 0) continue;
+      for (let ch = 0; ch < 3; ch++) {
+        sum[ch] += P.data[i + ch];
+        sum[ch + 3] += T[i + ch];
+      }
+      n++;
+    }
+  }
+  if (n) {
+    const shift = [0, 1, 2].map((ch) => Math.max(-60, Math.min(60, (sum[ch + 3] - sum[ch]) / n)));
+    for (let i = 0; i < P.data.length; i += 4) for (let ch = 0; ch < 3; ch++) P.data[i + ch] += shift[ch];
+    pg.putImageData(P, 0, 0);
+  }
+
+  // Soft oval edge.
+  pg.globalCompositeOperation = "destination-in";
+  pg.save();
+  pg.translate(rx, ry);
+  pg.scale(1, FACE_TALL);
+  const fade = pg.createRadialGradient(0, 0, rx * 0.68, 0, 0, rx);
+  fade.addColorStop(0, "#000");
+  fade.addColorStop(1, "transparent");
+  pg.fillStyle = fade;
+  pg.fillRect(-rx, -rx, rx * 2, rx * 2);
+  pg.restore();
+
+  g.drawImage(patch, cx - rx, cy - ry);
+  g.filter = "saturate(1.2)";
+  g.drawImage(c, 0, 0);
+  g.filter = "none";
+  stylize(c, g, style);
+  return c;
+}
+
+/** Draws a picture with the marked oval on it, for choosing where the face is. */
+export function drawMark(c: HTMLCanvasElement, img: ImageBitmap, m: FaceMark, width: number) {
+  c.width = width;
+  c.height = Math.round((width * img.height) / img.width);
+  const g = c.getContext("2d")!;
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const rx = m.r * Math.min(c.width, c.height);
+  g.beginPath();
+  g.ellipse(m.x * c.width, m.y * c.height, rx, rx * FACE_TALL, 0, 0, Math.PI * 2);
+  g.lineWidth = 3;
+  g.strokeStyle = "#fff";
+  g.stroke();
+  g.lineWidth = 1.5;
+  g.strokeStyle = "#7c5cff";
+  g.stroke();
+}

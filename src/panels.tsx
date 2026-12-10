@@ -3,6 +3,7 @@ import { HOSTED, api, askAssistant, canvaLogout, type CanvaStatus } from "./api.
 import { beatGrid, snapToBeats } from "./beats.ts";
 import { downloadTrack, searchMusic, ytDownload, ytInstalled, ytSearch, type Track, type YtItem } from "./music.ts";
 import { Collage } from "./Collage.tsx";
+import { FaceSwap } from "./FaceSwap.tsx";
 import { ImageEditor } from "./ImageEditor.tsx";
 import { downloadImage, searchImages, type OpenImage } from "./images.ts";
 import { analyzeReference, type Reference } from "./media.ts";
@@ -31,6 +32,7 @@ export function MediaPanel(props: {
 }) {
   const [editing, setEditing] = useState<Asset | null>(null);
   const [collage, setCollage] = useState(false);
+  const [faces, setFaces] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const visual = props.assets.filter((a) => a.kind !== "audio");
@@ -63,6 +65,11 @@ export function MediaPanel(props: {
       {props.assets.filter((a) => a.kind === "image").length > 1 && (
         <button className="btn wide" onClick={() => setCollage(true)}>
           ترتيب عدة صور في كولاج
+        </button>
+      )}
+      {props.assets.some((a) => a.kind === "image") && (
+        <button className="btn wide" onClick={() => setFaces(true)}>
+          استبدال الوجه (كرتوني)
         </button>
       )}
       <div className="media-grid">
@@ -98,6 +105,15 @@ export function MediaPanel(props: {
           });
         }}
       />
+      {faces && (
+        <FaceSwap
+          images={props.assets.filter((a) => a.kind === "image")}
+          onClose={() => setFaces(false)}
+          onSave={async (blob, name) => {
+            await props.onImport([{ blob, name }]);
+          }}
+        />
+      )}
       {collage && (
         <Collage
           images={props.assets.filter((a) => a.kind === "image")}

@@ -1007,3 +1007,17 @@ input[type="range"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* face replacement */
+.face-form {
+  max-height: 66vh;
+  overflow: auto;
+}
+.face-mark {
+  max-width: 100%;
+  max-height: 220px;
+  align-self: center;
+  background: #000;
+  border-radius: 8px;
+  cursor: crosshair;
+}
