@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { HOSTED, api, askAssistant, canvaLogout, type CanvaStatus } from "./api.ts";
 import { beatGrid, snapToBeats } from "./beats.ts";
 import { downloadTrack, searchMusic, ytDownload, ytInstalled, ytSearch, type Track, type YtItem } from "./music.ts";
+import { ImageEditor } from "./ImageEditor.tsx";
+import { downloadImage, searchImages, type OpenImage } from "./images.ts";
 import { analyzeReference, type Reference } from "./media.ts";
 import { RIGHTS_LABEL, fmtTime, presetOf, uid, type Asset, type AudioTrack, type Project, type Rights, type Scene } from "./types.ts";
 
@@ -18,7 +20,15 @@ export type Plan = {
 
 /* ---------- الوسائط ---------- */
 
-export function MediaPanel(props: { assets: Asset[]; onUpload: (files: File[]) => void; onAdd: (a: Asset) => void; onDelete: (a: Asset) => void }) {
+export function MediaPanel(props: {
+  assets: Asset[];
+  ratio: number;
+  onUpload: (files: File[]) => void;
+  onImport: (items: Blobs, rights?: Rights) => Promise<Asset[]>;
+  onAdd: (a: Asset) => void;
+  onDelete: (a: Asset) => void;
+}) {
+  const [editing, setEditing] = useState<Asset | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const visual = props.assets.filter((a) => a.kind !== "audio");
@@ -58,6 +68,11 @@ export function MediaPanel(props: { assets: Asset[]; onUpload: (files: File[]) =
             </button>
             <div className="media-name">
               <span dir="auto">{a.name}</span>
+              {a.kind === "image" && (
+                <button className="link" onClick={() => setEditing(a)}>
+                  تعديل
+                </button>
+              )}
               <button className="link danger" onClick={() => props.onDelete(a)} aria-label={`حذف ${a.name}`}>
                 ×
               </button>
@@ -66,6 +81,113 @@ export function MediaPanel(props: { assets: Asset[]; onUpload: (files: File[]) =
         ))}
       </div>
       {!visual.length && <p className="muted center">لا توجد وسائط بعد.</p>}
+      <OpenImages
+        onAdd={async (img) => {
+          await props.onImport([{ blob: await downloadImage(img), name: `${img.title}.jpg` }], {
+            kind: "licensed",
+            note: `${img.license}${img.creator ? `، ${img.creator}` : ""}`,
+            credit: img.credit,
+            at: Date.now(),
+          });
+        }}
+      />
+      {editing && (
+        <ImageEditor
+          asset={editing}
+          ratio={props.ratio}
+          onClose={() => setEditing(null)}
+          onSave={async (blob, name) => {
+            // An edited picture keeps the licence and credit of the picture it came from.
+            await props.onImport([{ blob, name }], editing.rights);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const IMAGE_IDEAS: [string, string][] = [
+  ["طبيعة", "nature landscape"],
+  ["مدينة", "city skyline night"],
+  ["خلفيات", "abstract background"],
+  ["فضاء", "space galaxy"],
+  ["تشريح", "anatomy diagram"],
+  ["أحياء", "cell biology microscope"],
+  ["هيكل عظمي", "human skeleton diagram"],
+  ["قلب", "heart anatomy"],
+];
+
+/** Open-licensed pictures and educational diagrams: search, then add to the library with the licence and credit kept. */
+function OpenImages({ onAdd }: { onAdd: (img: OpenImage) => Promise<void> }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<OpenImage[] | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  async function search(query: string) {
+    if (!query.trim()) return;
+    setBusy("search");
+    setError("");
+    try {
+      setItems(await searchImages(query));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <div className="track">
+      <b>صور ورسوم تعليمية مفتوحة المصدر</b>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void search(q);
+        }}
+      >
+        <input className="input grow" dir="auto" placeholder="ابحث بالإنجليزية…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث الصور" />
+        <button className="btn" disabled={!!busy}>
+          {busy === "search" ? "…" : "بحث"}
+        </button>
+      </form>
+      <div className="chips">
+        {IMAGE_IDEAS.map(([label, query]) => (
+          <button key={label} className="chip" disabled={!!busy} onClick={() => (setQ(query), void search(query))}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {error && <p className="err small">{error}</p>}
+      {items && !items.length && <p className="muted small">لا نتائج. جرّب كلمة أخرى.</p>}
+      {items && items.length > 0 && (
+        <div className="open-grid">
+          {items.map((img) => (
+            <button
+              key={img.id}
+              className="media-thumb"
+              disabled={!!busy}
+              title={`${img.title}${img.creator ? ` — ${img.creator}` : ""} (${img.license})`}
+              onClick={async () => {
+                setBusy(img.id);
+                setError("");
+                try {
+                  await onAdd(img);
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy("");
+                }
+              }}
+            >
+              <img src={img.thumb} alt={img.title} loading="lazy" />
+              <span className="tag">{busy === img.id ? "…" : "+ أضف"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="muted small">من Openverse: صور يُسمح باستخدامها تجارياً وتعديلها. نسبة العمل تُحفظ وتُنسخ مع وصف المنشور.</p>
     </div>
   );
 }

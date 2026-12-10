@@ -222,7 +222,9 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
           {tab === "media" && (
             <MediaPanel
               assets={assets}
+              ratio={project.width / project.height}
               onUpload={(files) => importBlobs(files.map((f) => ({ blob: f, name: f.name })), "upload")}
+              onImport={(items, rights) => importBlobs(items, "upload", undefined, rights)}
               onAdd={addScene}
               onDelete={removeAsset}
             />
@@ -515,7 +517,8 @@ function ExportDialog(props: { project: Project; assets: Asset[]; player: Player
   const preset = presetOf(project.presetId);
   const total = totalDuration(project);
   const base = `${project.name.replace(/[\\/:*?"<>|]/g, "-")}-${preset.id}`;
-  const credits = [...new Set(project.audio.map((t) => props.assets.find((a) => a.id === t.assetId)?.rights?.credit).filter(Boolean))];
+  const usedIds = [...project.audio.map((t) => t.assetId), ...project.scenes.map((s) => s.assetId)];
+  const credits = [...new Set(usedIds.map((id) => props.assets.find((a) => a.id === id)?.rights?.credit).filter(Boolean))];
   const post = [project.caption, project.hashtags.join(" "), credits.join("\n")].filter(Boolean).join("\n\n");
 
   async function exportVideo() {
@@ -610,7 +613,7 @@ function ExportDialog(props: { project: Project; assets: Asset[]; player: Player
             </label>
             {credits.length > 0 && (
               <p className="note small" dir="auto">
-                نسبة الموسيقى (تُنسخ مع الوصف، وهي شرط الترخيص):
+                نسبة الموسيقى والصور (تُنسخ مع الوصف، وهي شرط الترخيص):
                 <br />
                 {credits.join(" · ")}
               </p>

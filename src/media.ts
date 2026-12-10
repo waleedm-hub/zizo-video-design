@@ -47,10 +47,8 @@ export async function makeAsset(projectId: string, blob: Blob, name: string, sou
   const kind = forceKind ?? kindOf(blob.type);
   if (!kind) throw new Error(`نوع الملف غير مدعوم: ${name}`);
   const asset: Asset = { id: uid(), projectId, kind, name, blob, source, createdAt: Date.now() };
-  if (kind === "audio") {
-    if (!rights) throw new Error(`لا يمكن إضافة «${name}» دون إقرار حقوق الاستخدام`);
-    asset.rights = rights;
-  }
+  if (kind === "audio" && !rights) throw new Error(`لا يمكن إضافة «${name}» دون إقرار حقوق الاستخدام`);
+  if (rights) asset.rights = rights;
   if (kind === "image") {
     const bmp = await createImageBitmap(blob);
     asset.width = bmp.width;
