@@ -1,6 +1,20 @@
 export type Style = "none" | "cartoon" | "sketch" | "bw" | "sepia" | "warm" | "cool";
-export type Fx = { brightness: number; contrast: number; saturation: number; style: Style; crop: boolean };
-export const DEFAULT_FX: Fx = { brightness: 1, contrast: 1, saturation: 1, style: "none", crop: false };
+export type Fx = {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  style: Style;
+  crop: boolean;
+  /** Stretch the tonal range and neutralise a colour cast. */
+  auto: boolean;
+  /** 0..1 */
+  sharpen: number;
+  /** 0..1, softens noise and skin texture. */
+  smooth: number;
+  /** Save at up to twice the original size. */
+  upscale: boolean;
+};
+export const DEFAULT_FX: Fx = { brightness: 1, contrast: 1, saturation: 1, style: "none", crop: false, auto: false, sharpen: 0, smooth: 0, upscale: false };
 
 export const STYLES: [Style, string][] = [
   ["none", "بدون"],
@@ -33,14 +47,17 @@ export function renderFx(src: ImageBitmap, fx: Fx, ratio: number, maxSide: numbe
     if (sw / sh > ratio) sw = Math.round(sh * ratio);
     else sh = Math.round(sw / ratio);
   }
-  const k = Math.min(1, maxSide / Math.max(sw, sh));
+  const k = Math.min(fx.upscale ? 2 : 1, maxSide / Math.max(sw, sh));
   const c = document.createElement("canvas");
   c.width = Math.max(2, Math.round(sw * k));
   c.height = Math.max(2, Math.round(sh * k));
   const g = c.getContext("2d", { willReadFrequently: true })!;
   g.filter = `brightness(${fx.brightness}) contrast(${fx.contrast}) saturate(${fx.saturation}) ${CSS[fx.style]}`;
+  g.imageSmoothingQuality = "high";
   g.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, c.width, c.height);
   g.filter = "none";
+  if (fx.auto) autoLevels(c, g);
+  if (fx.smooth > 0 || fx.sharpen > 0) detail(c, g, fx.smooth, fx.sharpen);
   if (fx.style === "cartoon" || fx.style === "sketch") stylize(c, g, fx.style);
   return c;
 }
@@ -83,4 +100,97 @@ function stylize(c: HTMLCanvasElement, g: CanvasRenderingContext2D, style: "cart
     }
   }
   g.putImageData(out, 0, 0);
+}
+
+/** Stretches each channel between its 0.5% and 99.5% points, which also removes most of a colour cast. */
+function autoLevels(c: HTMLCanvasElement, g: CanvasRenderingContext2D) {
+  const img = g.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  const n = d.length / 4;
+  const lut: Uint8ClampedArray[] = [];
+  for (let ch = 0; ch < 3; ch++) {
+    const hist = new Uint32Array(256);
+    for (let i = ch; i < d.length; i += 4) hist[d[i]]++;
+    const cut = n * 0.005;
+    let lo = 0;
+    let hi = 255;
+    for (let acc = 0; lo < 255 && (acc += hist[lo]) < cut; lo++);
+    for (let acc = 0; hi > 0 && (acc += hist[hi]) < cut; hi--);
+    // Never stretch more than 2.5x: a nearly flat picture (fog, a plain wall) would turn into noise.
+    const span = Math.max(hi - lo, 102);
+    const mid = (hi + lo) / 2;
+    const from = Math.max(0, Math.min(lo, mid - span / 2));
+    const t = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) t[v] = ((v - from) / span) * 255;
+    lut.push(t);
+  }
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = lut[0][d[i]];
+    d[i + 1] = lut[1][d[i + 1]];
+    d[i + 2] = lut[2][d[i + 2]];
+  }
+  g.putImageData(img, 0, 0);
+}
+
+/** Smoothing blends in a blurred copy; sharpening is an unsharp mask (the picture plus its difference from a blurred copy). */
+function detail(c: HTMLCanvasElement, g: CanvasRenderingContext2D, smooth: number, sharpen: number) {
+  const { width: W, height: H } = c;
+  const unit = Math.max(1, Math.max(W, H) / 900);
+  const blurred = (px: number) => {
+    const b = document.createElement("canvas");
+    b.width = W;
+    b.height = H;
+    const bg = b.getContext("2d", { willReadFrequently: true })!;
+    bg.filter = `blur(${px}px)`;
+    bg.drawImage(c, 0, 0);
+    return b;
+  };
+  if (smooth > 0) {
+    const b = blurred(unit * 2.2);
+    g.globalAlpha = Math.min(0.75, smooth * 0.75);
+    g.drawImage(b, 0, 0);
+    g.globalAlpha = 1;
+  }
+  if (sharpen > 0) {
+    const b = blurred(unit * 1.1).getContext("2d")!.getImageData(0, 0, W, H).data;
+    const img = g.getImageData(0, 0, W, H);
+    const d = img.data;
+    const amount = sharpen * 1.6;
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] += (d[i] - b[i]) * amount;
+      d[i + 1] += (d[i + 1] - b[i + 1]) * amount;
+      d[i + 2] += (d[i + 2] - b[i + 2]) * amount;
+    }
+    g.putImageData(img, 0, 0);
+  }
+}
+
+/** Lays pictures out in rows of `cols`, each cropped to fill its cell; a short last row stretches across the full width. */
+export function renderCollage(
+  images: ImageBitmap[],
+  opt: { cols: number; gap: number; bg: string; ratio: number; width: number },
+): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = opt.width;
+  c.height = Math.round(opt.width / opt.ratio);
+  const g = c.getContext("2d")!;
+  g.imageSmoothingQuality = "high";
+  g.fillStyle = opt.bg;
+  g.fillRect(0, 0, c.width, c.height);
+  const cols = Math.max(1, Math.min(opt.cols, images.length));
+  const rows = Math.ceil(images.length / cols);
+  const gap = Math.round(opt.gap * (c.width / 1080));
+  const ch = (c.height - gap * (rows + 1)) / rows;
+  images.forEach((img, i) => {
+    const row = Math.floor(i / cols);
+    const inRow = row === rows - 1 ? images.length - row * cols : cols;
+    const cw = (c.width - gap * (inRow + 1)) / inRow;
+    const x = gap + (i - row * cols) * (cw + gap);
+    const y = gap + row * (ch + gap);
+    const k = Math.max(cw / img.width, ch / img.height);
+    const sw = cw / k;
+    const sh = ch / k;
+    g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, cw, ch);
+  });
+  return c;
 }

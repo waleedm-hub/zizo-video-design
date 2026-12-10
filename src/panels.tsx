@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { HOSTED, api, askAssistant, canvaLogout, type CanvaStatus } from "./api.ts";
 import { beatGrid, snapToBeats } from "./beats.ts";
 import { downloadTrack, searchMusic, ytDownload, ytInstalled, ytSearch, type Track, type YtItem } from "./music.ts";
+import { Collage } from "./Collage.tsx";
 import { ImageEditor } from "./ImageEditor.tsx";
 import { downloadImage, searchImages, type OpenImage } from "./images.ts";
 import { analyzeReference, type Reference } from "./media.ts";
@@ -29,6 +30,7 @@ export function MediaPanel(props: {
   onDelete: (a: Asset) => void;
 }) {
   const [editing, setEditing] = useState<Asset | null>(null);
+  const [collage, setCollage] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const visual = props.assets.filter((a) => a.kind !== "audio");
@@ -58,6 +60,11 @@ export function MediaPanel(props: {
         رفع صور ومقاطع
       </button>
       <p className="muted small">أو اسحب الملفات إلى هنا. اضغط على أي عنصر لإضافته إلى نهاية المقطع.</p>
+      {props.assets.filter((a) => a.kind === "image").length > 1 && (
+        <button className="btn wide" onClick={() => setCollage(true)}>
+          ترتيب عدة صور في كولاج
+        </button>
+      )}
       <div className="media-grid">
         {visual.map((a) => (
           <div key={a.id} className="media">
@@ -91,6 +98,16 @@ export function MediaPanel(props: {
           });
         }}
       />
+      {collage && (
+        <Collage
+          images={props.assets.filter((a) => a.kind === "image")}
+          ratio={props.ratio}
+          onClose={() => setCollage(false)}
+          onSave={async (blob, name) => {
+            await props.onImport([{ blob, name }]);
+          }}
+        />
+      )}
       {editing && (
         <ImageEditor
           asset={editing}

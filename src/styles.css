@@ -986,3 +986,24 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* collage */
+.media-thumb.picked {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  max-height: 140px;
+  overflow: auto;
+}
+.order-list .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -23,12 +23,12 @@ export function ImageEditor(props: { asset: Asset; ratio: number; onSave: (blob:
     holder.current.replaceChildren(c);
   }, [bitmap, fx, props.ratio]);
 
-  const slider = (key: "brightness" | "contrast" | "saturation", label: string) => (
+  const slider = (key: "brightness" | "contrast" | "saturation" | "sharpen" | "smooth", label: string, min = 0.4, max = 1.8) => (
     <label className="field">
       <span>
         {label} {Math.round(fx[key] * 100)}%
       </span>
-      <input type="range" min={0.4} max={1.8} step={0.02} value={fx[key]} onChange={(e) => setFx({ ...fx, [key]: +e.target.value })} />
+      <input type="range" min={min} max={max} step={0.02} value={fx[key]} onChange={(e) => setFx({ ...fx, [key]: +e.target.value })} />
     </label>
   );
 
@@ -36,7 +36,7 @@ export function ImageEditor(props: { asset: Asset; ratio: number; onSave: (blob:
     if (!bitmap) return;
     setSaving(true);
     try {
-      const c = renderFx(bitmap, fx, props.ratio, 1920);
+      const c = renderFx(bitmap, fx, props.ratio, fx.upscale ? 4096 : 1920);
       const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.92));
       if (blob) await props.onSave(blob, `${props.asset.name.replace(/\.[^.]+$/, "")} (معدّلة).jpg`);
       props.onClose();
@@ -64,11 +64,21 @@ export function ImageEditor(props: { asset: Asset; ratio: number; onSave: (blob:
                 ))}
               </div>
             </div>
+            <div className="row">
+              <button className={`btn ${fx.auto ? "primary" : ""}`} onClick={() => setFx({ ...fx, auto: !fx.auto, sharpen: fx.auto ? 0 : Math.max(fx.sharpen, 0.3) })}>
+                {fx.auto ? "✓ تحسين تلقائي" : "تحسين تلقائي"}
+              </button>
+            </div>
+            {slider("sharpen", "الحدّة", 0, 1)}
+            {slider("smooth", "تنعيم", 0, 1)}
             {slider("brightness", "السطوع")}
             {slider("contrast", "التباين")}
             {slider("saturation", "تشبّع الألوان")}
             <label className="check">
               <input type="checkbox" checked={fx.crop} onChange={(e) => setFx({ ...fx, crop: e.target.checked })} /> قصّ على مقاس المشروع
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={fx.upscale} onChange={(e) => setFx({ ...fx, upscale: e.target.checked })} /> تكبير الحجم ×2 عند الحفظ
             </label>
             <button className="link" onClick={() => setFx(DEFAULT_FX)}>
               إعادة الضبط
